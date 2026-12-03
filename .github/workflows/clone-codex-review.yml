@@ -48,7 +48,8 @@ jobs:
 
           def verdict(repository, number, base, head, reports, scratch):
               signature = scratch / "verdict.sig"
-              for report in reversed(reports):
+              passed = False
+              for report in reports:
                   if report["commit_id"] != head or report["state"] != "COMMENTED":
                       continue
                   marker = MARKER.search(report["body"] or "")
@@ -66,8 +67,10 @@ jobs:
                       input=message, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10,
                   )
                   if check.returncode == 0:
-                      return result
-              return None
+                      if result == "block":
+                          return result
+                      passed = True
+              return "pass" if passed else None
 
           def main():
               event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
