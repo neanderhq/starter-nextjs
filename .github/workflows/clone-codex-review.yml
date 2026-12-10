@@ -30,6 +30,8 @@ jobs:
           PUBLIC_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJSEhzIfdxLtF3pXw67u23WW6oZR+srfFYdLd8iXzezf"
           REPOSITORY = re.compile(r"neanderhq/[a-z0-9][a-z0-9-]*")
           BRANCH = re.compile(r"codex/clone-fix-[0-9a-f]{16}")
+          DAYMARK_BRANCH = re.compile(r"codex/daymark-fix-[0-9a-f]{16}")
+          GENERATED_SUBJECTS = {"Apply a Clone maintenance fix", "Apply a Daymark maintenance fix"}
           SHA = re.compile(r"[a-f0-9]{40}")
           MARKER = re.compile(r"<!-- codex-review-v1 (pass|block) ([A-Za-z0-9+/=]{1,1000}) -->")
 
@@ -37,14 +39,14 @@ jobs:
               data = subprocess.check_output(["gh", "api", path], stderr=subprocess.DEVNULL, timeout=30)
               return json.loads(data)
 
-          def reviews(path):
+          def pages(path, name, limit=10):
               items = []
-              for page in range(1, 11):
-                  rows = api(f"{path}/reviews?per_page=100&page={page}")
+              for page in range(1, limit + 1):
+                  rows = api(f"{path}/{name}?per_page=100&page={page}")
                   items.extend(rows)
                   if len(rows) < 100:
                       return items
-              raise ValueError("Too many review records.")
+              raise ValueError(f"Too many {name} records.")
 
           def verdict(repository, number, base, head, reports, scratch):
               signature = scratch / "verdict.sig"
@@ -81,9 +83,17 @@ jobs:
                   raise ValueError("Unexpected pull request scope.")
               path = f"repos/{repository}/pulls/{number}"
               branch = event["head"]["ref"]
-              if (event["head"]["repo"] or {}).get("full_name") != repository or not BRANCH.fullmatch(branch):
+              repair_branch = BRANCH.fullmatch(branch) or (
+                  repository == "neanderhq/daymark" and DAYMARK_BRANCH.fullmatch(branch)
+              )
+              if (event["head"]["repo"] or {}).get("full_name") != repository or not repair_branch:
                   subject = api(f"repos/{repository}/commits/{head}")["commit"]["message"].split("\n", 1)[0]
-                  if subject == "Apply a Clone maintenance fix":
+                  if subject in GENERATED_SUBJECTS or (
+                      repository == "neanderhq/daymark" and any(
+                          item["commit"]["message"].split("\n", 1)[0] in GENERATED_SUBJECTS
+                          for item in pages(path, "commits", limit=3)
+                      )
+                  ):
                       raise SystemExit("Open the generated fix from its Clone Lab repair branch.")
                   return
 
@@ -97,7 +107,7 @@ jobs:
                       if (pr["state"] != "open" or pr["head"]["sha"] != head or pr["head"]["ref"] != branch
                               or pr["base"]["ref"] != pr["base"]["repo"]["default_branch"] or not SHA.fullmatch(base)):
                           raise SystemExit("The repair changed while waiting for review. Check its current commit.")
-                      result = verdict(repository, number, base, head, reviews(path), scratch)
+                      result = verdict(repository, number, base, head, pages(path, "reviews"), scratch)
                       if result:
                           current = api(path)
                           if (current["head"]["sha"], current["base"]["sha"], current["state"]) != (head, base, "open"):
