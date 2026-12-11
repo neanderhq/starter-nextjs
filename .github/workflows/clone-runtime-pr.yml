@@ -33,6 +33,8 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 12
     env:
       DATABASE_URL: postgresql://template:template_ci_only@127.0.0.1:5432/template_check
+      APP_URL: http://127.0.0.1:8080
+      BETTER_AUTH_SECRET: clone-runtime-ci-fixture-secret-32-bytes
       NEANDER_TEMPLATE_IMAGE: clone-runtime:pr
       MIGRATION_SCRIPT: ${{ inputs.migration_script }}
     steps:
@@ -79,7 +81,7 @@ jobs:
           python3 scripts/test_entrypoint.py
           node -- "$MIGRATION_SCRIPT"
           docker run --detach --name clone-runtime --network host \
-            --env DATABASE_URL --env PORT=8080 \
+            --env DATABASE_URL --env PORT=8080 --env APP_URL --env BETTER_AUTH_SECRET \
             --env "${APP_PREFIX}_APP_URL=http://127.0.0.1:8080" \
             --env "${APP_PREFIX}_APP_SECRET=clone-runtime-ci-fixture-secret-32-bytes" \
             "$NEANDER_TEMPLATE_IMAGE"
