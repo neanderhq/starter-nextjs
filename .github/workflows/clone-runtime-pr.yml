@@ -1,0 +1,82 @@
+name: Clone runtime PR check
+
+on:
+  workflow_call:
+    inputs:
+      app_prefix:
+        description: The clone's existing APP_URL and APP_SECRET prefix
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: Runtime changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: template
+          POSTGRES_PASSWORD: template_ci_only
+          POSTGRES_DB: template_check
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U template -d template_check"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://template:template_ci_only@127.0.0.1:5432/template_check
+      NEANDER_TEMPLATE_IMAGE: clone-runtime:pr
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: scope
+        name: Select packaging, startup and migration changes
+        run: |
+          git diff --name-only --no-renames -z HEAD^1 HEAD > "$RUNNER_TEMP/changed-paths"
+          required=false
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              .neander/Dockerfile*|Dockerfile*|.dockerignore|.neander/*.sh|.neander/compose.yaml|\
+              .neander/runtime-base.json|.neander/migrate.mjs|.neander/prepare-standalone.mjs|\
+              drizzle/*|drizzle.config.*|next.config.*|instrumentation.*|\
+              package.json|pnpm-lock.yaml|pnpm-workspace.yaml|patches/*|\
+              scripts/test_entrypoint.py|.github/workflows/clone-runtime-pr.yml)
+                required=true
+                break
+                ;;
+            esac
+          done < "$RUNNER_TEMP/changed-paths"
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.scope.outputs.required == 'true'
+        with:
+          node-version: '24.22.3'
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        if: steps.scope.outputs.required == 'true'
+        with:
+          package_json_file: package.json
+          run_install: false
+      - name: Build, migrate and check startup
+        if: steps.scope.outputs.required == 'true'
+        env:
+          APP_PREFIX: ${{ inputs.app_prefix }}
+        run: |
+          [[ "$APP_PREFIX" =~ ^[A-Z][A-Z0-9_]*$ ]]
+          pnpm install --frozen-lockfile
+          docker build -f .neander/Dockerfile -t "$NEANDER_TEMPLATE_IMAGE" .
+          python3 scripts/test_entrypoint.py
+          node .neander/migrate.mjs
+          docker run --detach --name clone-runtime --network host \
+            --env DATABASE_URL --env PORT=8080 \
+            --env "${APP_PREFIX}_APP_URL=http://127.0.0.1:8080" \
+            --env "${APP_PREFIX}_APP_SECRET=clone-runtime-ci-fixture-secret-32-bytes" \
+            "$NEANDER_TEMPLATE_IMAGE"
+          trap 'docker rm -f clone-runtime >/dev/null' EXIT
+          curl --fail --silent --show-error --retry 20 --retry-all-errors \
+            --retry-delay 2 --max-time 3 http://127.0.0.1:8080/api/health
