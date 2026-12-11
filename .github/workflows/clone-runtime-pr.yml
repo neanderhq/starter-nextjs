@@ -7,6 +7,10 @@ on:
         description: The clone's existing APP_URL and APP_SECRET prefix
         required: true
         type: string
+      migration_script:
+        description: Existing Node migration entrypoint relative to the clone checkout
+        type: string
+        default: .neander/migrate.mjs
 
 permissions:
   contents: read
@@ -30,6 +34,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://template:template_ci_only@127.0.0.1:5432/template_check
       NEANDER_TEMPLATE_IMAGE: clone-runtime:pr
+      MIGRATION_SCRIPT: ${{ inputs.migration_script }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,11 +43,12 @@ jobs:
       - id: scope
         name: Select packaging, startup and migration changes
         run: |
+          [[ "$MIGRATION_SCRIPT" =~ ^([.]neander|scripts)/[A-Za-z0-9_-]+[.]mjs$ ]]
           git diff --name-only --no-renames -z HEAD^1 HEAD > "$RUNNER_TEMP/changed-paths"
           required=false
           while IFS= read -r -d '' path; do
             case "$path" in
-              .neander/Dockerfile*|Dockerfile*|.dockerignore|.neander/*.sh|.neander/compose.yaml|\
+              "$MIGRATION_SCRIPT"|.neander/Dockerfile*|Dockerfile*|.dockerignore|.neander/*.sh|.neander/compose.yaml|\
               .neander/runtime-base.json|.neander/migrate.mjs|.neander/prepare-standalone.mjs|\
               drizzle/*|drizzle.config.*|next.config.*|instrumentation.*|\
               package.json|pnpm-lock.yaml|pnpm-workspace.yaml|patches/*|\
@@ -71,7 +77,7 @@ jobs:
           pnpm install --frozen-lockfile
           docker build -f .neander/Dockerfile -t "$NEANDER_TEMPLATE_IMAGE" .
           python3 scripts/test_entrypoint.py
-          node .neander/migrate.mjs
+          node -- "$MIGRATION_SCRIPT"
           docker run --detach --name clone-runtime --network host \
             --env DATABASE_URL --env PORT=8080 \
             --env "${APP_PREFIX}_APP_URL=http://127.0.0.1:8080" \
