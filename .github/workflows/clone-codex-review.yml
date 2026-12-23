@@ -81,16 +81,22 @@ jobs:
               if (not REPOSITORY.fullmatch(repository) or event["base"]["repo"]["full_name"] != repository
                       or not SHA.fullmatch(head)):
                   raise ValueError("Unexpected pull request scope.")
+              scheduler = repository in {"neanderhq/daymark", "neanderhq/neander-meeting-booking"}
+              repo_id = os.environ.get("GITHUB_REPOSITORY_ID")
+              base_id = event["base"]["repo"].get("id")
+              if scheduler or repo_id == "1453485226" or base_id == 1453485226:
+                  if not scheduler or repo_id != "1453485226" or base_id != 1453485226:
+                      raise ValueError("Unexpected Scheduler repository identity.")
               path = f"repos/{repository}/pulls/{number}"
               branch = event["head"]["ref"]
               repair_branch = BRANCH.fullmatch(branch) or (
-                  repository == "neanderhq/daymark" and DAYMARK_BRANCH.fullmatch(branch)
+                  scheduler and DAYMARK_BRANCH.fullmatch(branch)
               )
               if (event["head"]["repo"] or {}).get("full_name") != repository or not repair_branch:
                   subject = api(f"repos/{repository}/commits/{head}")["commit"]["message"].split("\n", 1)[0]
                   if subject in GENERATED_SUBJECTS:
                       raise SystemExit("Open the generated fix from its Clone Lab repair branch.")
-                  if repository == "neanderhq/daymark":
+                  if scheduler:
                       commits = pages(path, "commits", limit=3)
                       current = api(path)
                       if (current["head"]["sha"], current["base"]["sha"], current["state"]) != (
