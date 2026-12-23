@@ -81,7 +81,7 @@ jobs:
               if (not REPOSITORY.fullmatch(repository) or event["base"]["repo"]["full_name"] != repository
                       or not SHA.fullmatch(head)):
                   raise ValueError("Unexpected pull request scope.")
-              scheduler = repository in {"neanderhq/daymark", "neanderhq/neander-scheduler"}
+              scheduler = repository in {"neanderhq/daymark", "neanderhq/neander-meeting-booking"}
               repo_id = os.environ.get("GITHUB_REPOSITORY_ID")
               base_id = event["base"]["repo"].get("id")
               if scheduler or repo_id == "1453485226" or base_id == 1453485226:

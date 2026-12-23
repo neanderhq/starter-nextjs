@@ -12,7 +12,7 @@ WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/clone-codex-
 DAYMARK = "neanderhq/daymark"
 HEAD = "a" * 40
 BASE = "b" * 40
-SCHEDULER = "neanderhq/neander-scheduler"
+SCHEDULER = "neanderhq/neander-meeting-booking"
 
 
 class CloneReviewGateTests(unittest.TestCase):
