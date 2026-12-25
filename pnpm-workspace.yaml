@@ -1,0 +1,3 @@
+# Drizzle Kit needs esbuild, which pnpm only installs when its install script is allowed.
+allowBuilds:
+  esbuild: true
